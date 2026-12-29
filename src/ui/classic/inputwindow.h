@@ -7,10 +7,13 @@
 #ifndef _FCITX_UI_CLASSIC_INPUTWINDOW_H_
 #define _FCITX_UI_CLASSIC_INPUTWINDOW_H_
 
+#include <set>
+#include <string>
 #include <utility>
 #include <cairo/cairo.h>
 #include <pango/pango.h>
 #include "fcitx/candidatelist.h"
+#include "fcitx/event.h"
 #include "fcitx/inputcontext.h"
 #include "common.h"
 
@@ -60,6 +63,7 @@ public:
     bool hover(int x, int y);
     void click(int x, int y);
     void wheel(bool up);
+    bool keyEvent(KeyEvent &event);
 
 protected:
     // Override the font DPI in cairo/pango context. If less-equal than zero, it
@@ -103,8 +107,37 @@ protected:
     size_t candidatesHeight_ = 0;
     int hoverIndex_ = -1;
 
+    // Expandable multi-row candidate grid.
+    bool expandable_ = false;
+    bool expanded_ = false;
+    std::string gridKey_;
+    std::vector<Text> gridWords_;
+    bool gridEnd_ = false;
+    int gridCursor_ = 0;
+    int gridTop_ = 0;
+    int gridCellW_ = 0;
+    int gridCellH_ = 0;
+    int gridLabelW_ = 0;
+    int gridBarW_ = 0;
+    Rect expandRegion_;
+    bool expandHovered_ = false;
+    int lastFontDPI_ = 0;
+    std::set<KeySym> consumedKeys_;
+
 private:
     std::pair<unsigned int, unsigned int> sizeHint();
+    bool expandGrid(InputContext *inputContext);
+    void collapseGrid();
+    void ensureGridWords(InputContext *inputContext, int count);
+    void moveGridCursor(InputContext *inputContext, int cursor);
+    void selectGridWord(InputContext *inputContext, int index);
+    void fillGrid(InputContext *inputContext);
+    bool moveBarCursor(InputContext *inputContext, int delta);
+    void paintExpandButton(cairo_t *cr, int x, int y, int size);
+    void paintGrid(cairo_t *cr, int top, int fontHeight, double scale);
+    std::string gridKeyFor(InputContext *inputContext);
+    int engineCursor(InputContext *inputContext);
+    bool syncCursor(InputContext *inputContext, int index);
 };
 
 } // namespace classicui

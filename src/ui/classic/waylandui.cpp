@@ -102,6 +102,10 @@ void WaylandUI::update(UserInterfaceComponent component,
     }
 }
 
+bool WaylandUI::keyEvent(KeyEvent &event) {
+    return inputWindow_ ? inputWindow_->keyEvent(event) : false;
+}
+
 void WaylandUI::suspend() {
     if (!inputWindow_) {
         return;

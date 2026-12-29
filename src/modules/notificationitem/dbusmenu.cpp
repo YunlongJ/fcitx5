@@ -33,6 +33,9 @@ enum BuiltInIndex {
     BII_Configure,
     BII_Restart,
     BII_Exit,
+    BII_Options,
+    BII_ToggleMode,
+    BII_Separator3,
     BII_NormalEnd = 99,
     BII_InputMethodStart = 100,
     BII_InputMethodEnd = 199,
@@ -75,6 +78,9 @@ void DBusMenu::handleEvent(int32_t id) {
     auto &imManager = parent_->instance()->inputMethodManager();
     if (id <= BII_NormalEnd) {
         switch (id) {
+        case BII_ToggleMode:
+            parent_->toggleMode();
+            break;
         case BII_Configure:
             parent_->instance()->configure();
             break;
@@ -161,33 +167,33 @@ void DBusMenu::fillLayoutItem(
     requestedMenus_.insert(id);
     auto &imManager = parent_->instance()->inputMethodManager();
     if (id == 0) {
-        // Group
+        // WeChat-style tray menu: mode switch first, then a short action list.
+        appendSubItem(subLayoutItems, BII_ToggleMode, depth, propertyNames);
+        appendSubItem(subLayoutItems, BII_Separator3, depth, propertyNames);
         if (imManager.groupCount() > 1) {
             appendSubItem(subLayoutItems, BII_InputMethodGroup, depth,
                           propertyNames);
         }
-        int idx = BII_InputMethodStart;
-        for (const auto &item : imManager.currentGroup().inputMethodList()) {
-            FCITX_UNUSED(item);
-            appendSubItem(subLayoutItems, idx, depth, propertyNames);
-            idx++;
+        if (imManager.currentGroup().inputMethodList().size() > 1) {
+            int idx = BII_InputMethodStart;
+            for (const auto &item : imManager.currentGroup().inputMethodList()) {
+                FCITX_UNUSED(item);
+                appendSubItem(subLayoutItems, idx, depth, propertyNames);
+                idx++;
+            }
+            appendSubItem(subLayoutItems, BII_Separator1, depth, propertyNames);
         }
-        // Separator
-        appendSubItem(subLayoutItems, BII_Separator1, depth, propertyNames);
         bool hasAction = false;
         if (auto *ic = lastRelevantIc()) {
-            auto &statusArea = ic->statusArea();
-            for (auto *action : statusArea.allActions()) {
-                if (!action->id()) {
-                    // Obviously it's not registered with ui manager.
-                    continue;
+            for (auto *action : ic->statusArea().allActions()) {
+                if (action->id()) {
+                    hasAction = true;
+                    break;
                 }
-                appendSubItem(subLayoutItems, builtInIds + action->id(), depth,
-                              propertyNames);
-                hasAction = true;
             }
         }
         if (hasAction) {
+            appendSubItem(subLayoutItems, BII_Options, depth, propertyNames);
             appendSubItem(subLayoutItems, BII_Separator2, depth, propertyNames);
         }
         appendSubItem(subLayoutItems, BII_Configure, depth, propertyNames);
@@ -197,6 +203,16 @@ void DBusMenu::fillLayoutItem(
         if (parent_->instance()->canRestart() &&
             getDesktopType() != DesktopType::DEEPIN) {
             appendSubItem(subLayoutItems, BII_Exit, depth, propertyNames);
+        }
+    } else if (id == BII_Options) {
+        if (auto *ic = lastRelevantIc()) {
+            for (auto *action : ic->statusArea().allActions()) {
+                if (!action->id()) {
+                    continue;
+                }
+                appendSubItem(subLayoutItems, builtInIds + action->id(), depth,
+                              propertyNames);
+            }
         }
     } else if (id == BII_InputMethodGroup) {
         int idx = BII_InputMethodGroupStart;
@@ -241,33 +257,36 @@ void DBusMenu::fillLayoutProperties(
             appendProperty(properties, propertyNames, "children-display",
                            dbus::Variant("submenu"));
             appendProperty(properties, propertyNames, "label",
-                           dbus::Variant(_("Group")));
+                           dbus::Variant("分组"));
             break;
         case BII_Separator1:
         case BII_Separator2:
+        case BII_Separator3:
             appendProperty(properties, propertyNames, "type",
                            dbus::Variant("separator"));
             break;
-        case BII_Configure:
-            /* this icon sucks on KDE, why configure doesn't have "configure" */
+        case BII_ToggleMode:
             appendProperty(properties, propertyNames, "label",
-                           dbus::Variant(_("Configure")));
-            if (isKDE()) {
-                properties.emplace_back("icon-name",
-                                        dbus::Variant("configure"));
-            }
+                           dbus::Variant(parent_->chineseMode() ? "切换到英文"
+                                                                : "切换到中文"));
+            break;
+        case BII_Options:
+            appendProperty(properties, propertyNames, "children-display",
+                           dbus::Variant("submenu"));
+            appendProperty(properties, propertyNames, "label",
+                           dbus::Variant("输入选项"));
+            break;
+        case BII_Configure:
+            appendProperty(properties, propertyNames, "label",
+                           dbus::Variant("设置"));
             break;
         case BII_Restart:
             appendProperty(properties, propertyNames, "label",
-                           dbus::Variant(_("Restart")));
-            appendProperty(properties, propertyNames, "icon-name",
-                           dbus::Variant("view-refresh"));
+                           dbus::Variant("重新启动"));
             break;
         case BII_Exit:
             appendProperty(properties, propertyNames, "label",
-                           dbus::Variant(_("Exit")));
-            appendProperty(properties, propertyNames, "icon-name",
-                           dbus::Variant("application-exit"));
+                           dbus::Variant("退出"));
             break;
         }
     } else if (id >= BII_InputMethodStart && id <= BII_InputMethodEnd) {

@@ -6,6 +6,7 @@
  */
 
 #include "notificationitem.h"
+#include <cstdlib>
 #include <unistd.h>
 #include <fmt/format.h>
 #include "fcitx-utils/charutils.h"
@@ -21,7 +22,12 @@
 #include "fcitx/inputmethodmanager.h"
 #include "fcitx/misc_p.h"
 #include "classicui_public.h"
+#include "rimebridge.h"
 #include "dbusmenu.h"
+#include "trayicons.h"
+#ifdef ENABLE_X11
+#include "traymenu.h"
+#endif
 
 #define NOTIFICATION_ITEM_DBUS_IFACE "org.kde.StatusNotifierItem"
 #define NOTIFICATION_ITEM_DEFAULT_OBJ "/StatusNotifierItem"
@@ -56,33 +62,27 @@ public:
             deltaAcc_ += 120;
         }
     }
-    void activate(int, int) { parent_->instance()->toggle(); }
+    void activate(int, int) { parent_->toggleMode(); }
     void secondaryActivate(int, int) {}
-    std::string iconName() {
-        static bool preferSymbolic = !isKDE();
-        std::string icon;
-        if (preferSymbolic) {
-            icon = "input-keyboard-symbolic";
-        } else {
-            icon = "input-keyboard";
-        }
-        if (auto *ic = parent_->menu()->lastRelevantIc()) {
-            icon = parent_->instance()->inputMethodIcon(ic);
-        }
-        if (icon == "input-keyboard" && preferSymbolic) {
-            return "input-keyboard-symbolic";
-        }
-        return IconTheme::iconName(icon);
-    }
+    void contextMenu(int x, int y) { parent_->showTrayMenu(x, y); }
+    std::string iconName() { return ""; }
 
     std::string label() { return ""; }
 
-    static dbus::DBusStruct<
+    dbus::DBusStruct<
         std::string,
         std::vector<dbus::DBusStruct<int32_t, int32_t, std::vector<uint8_t>>>,
         std::string, std::string>
     tooltip() {
-        return {};
+        dbus::DBusStruct<
+            std::string,
+            std::vector<
+                dbus::DBusStruct<int32_t, int32_t, std::vector<uint8_t>>>,
+            std::string, std::string>
+            tip;
+        std::get<2>(tip) = parent_->chineseMode() ? "中文输入" : "英文输入";
+        std::get<3>(tip) = "左键切换中英文，右键打开菜单";
+        return tip;
     }
 
     bool preferTextIcon(const std::string &label,
@@ -96,10 +96,11 @@ public:
     }
 
     void notifyNewIcon() {
-        auto icon = iconName();
+        auto icon = parent_->chineseMode() ? "zh" : "en";
         auto label = labelText();
         if (icon != lastIconName_ || label != lastLabel_) {
             newIcon();
+            newToolTip();
             // https://github.com/ubuntu/gnome-shell-extension-appindicator/issues/468
             if (getDesktopType() == DesktopType::GNOME) {
                 newOverlayIcon();
@@ -131,6 +132,7 @@ public:
     FCITX_OBJECT_VTABLE_METHOD(activate, "Activate", "ii", "");
     FCITX_OBJECT_VTABLE_METHOD(secondaryActivate, "SecondaryActivate", "ii",
                                "");
+    FCITX_OBJECT_VTABLE_METHOD(contextMenu, "ContextMenu", "ii", "");
     FCITX_OBJECT_VTABLE_SIGNAL(newIcon, "NewIcon", "");
     FCITX_OBJECT_VTABLE_SIGNAL(newOverlayIcon, "NewOverlayIcon", "");
     FCITX_OBJECT_VTABLE_SIGNAL(newToolTip, "NewToolTip", "");
@@ -148,48 +150,26 @@ public:
     FCITX_OBJECT_VTABLE_PROPERTY(status, "Status", "s",
                                  []() { return "Active"; });
     FCITX_OBJECT_VTABLE_PROPERTY(windowId, "WindowId", "i", []() { return 0; });
-    FCITX_OBJECT_VTABLE_PROPERTY(
-        iconName, "IconName", "s", ([this]() {
-            std::string label, icon;
-            if (auto *ic = parent_->menu()->lastRelevantIc()) {
-                label = parent_->instance()->inputMethodLabel(ic);
-                icon = parent_->instance()->inputMethodIcon(ic);
-            }
-            return preferTextIcon(label, icon) ? "" : iconName();
-        }));
+    FCITX_OBJECT_VTABLE_PROPERTY(iconName, "IconName", "s",
+                                 ([this]() { return iconName(); }));
     FCITX_OBJECT_VTABLE_PROPERTY(
         iconPixmap, "IconPixmap", "a(iiay)", ([this]() {
             std::vector<dbus::DBusStruct<int, int, std::vector<uint8_t>>>
                 result;
-
-            auto classicui = parent_->classicui();
-            if (!classicui) {
-                return result;
+            const auto mode = parent_->chineseMode() ? "zh" : "en";
+            if (cachedLabel_ == mode) {
+                return cachedLabelIcon_;
             }
-            const auto label = labelText();
-            if (!label.empty()) {
-                if (cachedLabel_ == label) {
-                    result = cachedLabelIcon_;
-                } else {
-                    for (unsigned int size : {16, 22, 32, 48}) {
-                        // swap to network byte order if we are little endian
-                        auto data =
-                            classicui->call<IClassicUI::labelIcon>(label, size);
-                        if (isLittleEndian()) {
-                            uint32_t *uintBuf =
-                                reinterpret_cast<uint32_t *>(data.data());
-                            for (size_t i = 0;
-                                 i < data.size() / sizeof(uint32_t); ++i) {
-                                *uintBuf = htobe32(*uintBuf);
-                                ++uintBuf;
-                            }
-                        }
-                        result.emplace_back(size, size, std::move(data));
-                    }
-                    cachedLabel_ = label;
-                    cachedLabelIcon_ = result;
-                }
+            const auto *icons = parent_->chineseMode() ? trayicons::kChinese
+                                                       : trayicons::kEnglish;
+            for (size_t i = 0; i < trayicons::kIconCount; ++i) {
+                const auto &icon = icons[i];
+                result.emplace_back(
+                    icon.size, icon.size,
+                    std::vector<uint8_t>(icon.data, icon.data + icon.bytes));
             }
+            cachedLabel_ = mode;
+            cachedLabelIcon_ = result;
             return result;
         }));
     FCITX_OBJECT_VTABLE_PROPERTY(overlayIconName, "OverlayIconName", "s",
@@ -217,11 +197,22 @@ public:
     FCITX_OBJECT_VTABLE_PROPERTY(attentionMovieName, "AttentionMovieName", "s",
                                  []() { return ""; });
     FCITX_OBJECT_VTABLE_PROPERTY(tooltip, "ToolTip", "(sa(iiay)ss)",
-                                 []() { return tooltip(); });
+                                 [this]() { return tooltip(); });
+    // Left click toggles 中/英, right click opens the WeChat-style menu.
     FCITX_OBJECT_VTABLE_PROPERTY(itemIsMenu, "ItemIsMenu", "b",
                                  []() { return false; });
-    FCITX_OBJECT_VTABLE_PROPERTY(menu, "Menu", "o",
-                                 []() { return dbus::ObjectPath("/MenuBar"); });
+    // Tell xapp/Cinnamon not to build the default GTK tray menu when our X11
+    // TrayMenu is usable; fall back to DBusMenu on Wayland/headless sessions.
+    FCITX_OBJECT_VTABLE_PROPERTY(
+        menu, "Menu", "o", ([this]() {
+#ifdef ENABLE_X11
+            if (!std::getenv("WAYLAND_DISPLAY") && parent_->trayMenu() &&
+                parent_->trayMenu()->available()) {
+                return dbus::ObjectPath("/NO_DBUSMENU");
+            }
+#endif
+            return dbus::ObjectPath("/MenuBar");
+        }));
     FCITX_OBJECT_VTABLE_PROPERTY(iconThemePath, "IconThemePath", "s",
                                  []() { return ""; });
     FCITX_OBJECT_VTABLE_PROPERTY(xayatanaLabel, "XAyatanaLabel", "s",
@@ -249,7 +240,12 @@ NotificationItem::NotificationItem(Instance *instance)
     : instance_(instance),
       watcher_(std::make_unique<dbus::ServiceWatcher>(*globalBus())),
       sni_(std::make_unique<StatusNotifierItem>(this)),
-      menu_(std::make_unique<DBusMenu>(this)) {
+      menu_(std::make_unique<DBusMenu>(this))
+#ifdef ENABLE_X11
+      ,
+      trayMenu_(std::make_unique<TrayMenu>(this))
+#endif
+{
     reloadConfig();
     watcherEntry_ = watcher_->watchService(
         NOTIFICATION_WATCHER_DBUS_ADDR,
@@ -295,6 +291,7 @@ void NotificationItem::setRegistered(bool registered) {
         };
         for (auto type : {EventType::InputContextFocusIn,
                           EventType::InputContextSwitchInputMethod,
+                          EventType::InputContextInputMethodActivated,
                           EventType::InputMethodGroupChanged}) {
             eventHandlers_.emplace_back(instance_->watchEvent(
                 type, EventWatcherPhase::Default, updateIcon));
@@ -391,6 +388,11 @@ void NotificationItem::cleanUp() {
     pendingRegisterCall_.reset();
     sni_->reset();
     menu_->reset();
+#ifdef ENABLE_X11
+    if (trayMenu_) {
+        trayMenu_->hide();
+    }
+#endif
     privateBus_.reset();
 
     eventHandlers_.clear();
@@ -409,6 +411,59 @@ void NotificationItem::newIcon() {
     sni_->notifyNewIcon();
     // Our label now is pixmap based, so no need to notify XAyatanaNewLabel.
     // sni_->xayatanaNewLabel(sni_->label(), sni_->label());
+}
+
+void NotificationItem::showTrayMenu(int x, int y) {
+#ifdef ENABLE_X11
+    if (trayMenu_) {
+        trayMenu_->show(x, y);
+    }
+#else
+    FCITX_UNUSED(x);
+    FCITX_UNUSED(y);
+#endif
+}
+
+void NotificationItem::toggleMode() {
+    auto *ic = menu_->lastRelevantIc();
+    if (ic && instance_->inputMethod(ic) == "rime") {
+        if (auto *rime = instance_->addonManager().addon("rime")) {
+            try {
+                if (rime->call<IRimeEngine::toggleAsciiMode>(ic)) {
+                    newIcon();
+                    return;
+                }
+            } catch (const std::exception &) {
+            }
+        }
+    }
+    instance_->toggle();
+    newIcon();
+}
+
+bool NotificationItem::chineseMode() {
+    auto *ic = menu_->lastRelevantIc();
+    if (!ic) {
+        const auto &group = instance_->inputMethodManager().currentGroup();
+        const auto *entry = instance_->inputMethodManager().entry(
+            group.defaultInputMethod());
+        return entry && !entry->isKeyboard();
+    }
+    const auto *entry = instance_->inputMethodEntry(ic);
+    if (!entry || entry->isKeyboard()) {
+        return false;
+    }
+    const auto icon = instance_->inputMethodIcon(ic);
+    const auto label = instance_->inputMethodLabel(ic);
+    if (icon.find("latin") != std::string::npos ||
+        icon.find("keyboard") != std::string::npos ||
+        icon.find("disable") != std::string::npos) {
+        return false;
+    }
+    if (label == "A" || label == "英" || label == "En" || label == "EN") {
+        return false;
+    }
+    return true;
 }
 
 class NotificationItemFactory : public AddonFactory {

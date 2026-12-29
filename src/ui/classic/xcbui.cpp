@@ -687,6 +687,8 @@ void XCBUI::update(UserInterfaceComponent component,
     }
 }
 
+bool XCBUI::keyEvent(KeyEvent &event) { return inputWindow_->keyEvent(event); }
+
 void XCBUI::updateCursor(InputContext *inputContext) {
     inputWindow_->updatePosition(inputContext);
 }

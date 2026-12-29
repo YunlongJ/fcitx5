@@ -33,6 +33,7 @@ public:
     void suspend() override;
     void resume() override;
     void setEnableTray(bool) override {}
+    bool keyEvent(KeyEvent &event) override;
 
     std::unique_ptr<WaylandWindow> newWindow();
 

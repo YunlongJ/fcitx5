@@ -24,6 +24,7 @@ public:
     bool filterEvent(xcb_generic_event_t *event) override;
 
     void updateDPI(InputContext *inputContext);
+    using InputWindow::keyEvent;
 
 private:
     void repaint();

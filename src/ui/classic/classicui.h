@@ -55,6 +55,7 @@ public:
     virtual void suspend() = 0;
     virtual void resume() {}
     virtual void setEnableTray(bool) = 0;
+    virtual bool keyEvent(KeyEvent &) { return false; }
 
 private:
     const std::string name_;

@@ -361,6 +361,19 @@ void ClassicUI::resume() {
     }
 
     eventHandlers_.emplace_back(instance_->watchEvent(
+        EventType::InputContextKeyEvent, EventWatcherPhase::PreInputMethod,
+        [this](Event &event) {
+            auto &keyEvent = static_cast<KeyEvent &>(event);
+            if (keyEvent.filtered()) {
+                return;
+            }
+            if (auto *ui = uiForEvent(event)) {
+                if (ui->keyEvent(keyEvent)) {
+                    keyEvent.filterAndAccept();
+                }
+            }
+        }));
+    eventHandlers_.emplace_back(instance_->watchEvent(
         EventType::InputContextCursorRectChanged, EventWatcherPhase::Default,
         [this](Event &event) {
             if (auto *ui = uiForEvent(event)) {

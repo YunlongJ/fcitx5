@@ -15,6 +15,7 @@
 #include "fcitx-utils/i18n.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/instance.h"
+#include "config.h"
 #include "dbus_public.h"
 #include "notificationitem_public.h"
 
@@ -22,6 +23,9 @@ namespace fcitx {
 
 class StatusNotifierItem;
 class DBusMenu;
+#ifdef ENABLE_X11
+class TrayMenu;
+#endif
 
 class NotificationItem : public AddonInstance {
 public:
@@ -40,8 +44,14 @@ public:
     std::unique_ptr<HandlerTableEntry<NotificationItemCallback>>
     watch(NotificationItemCallback callback);
     void newIcon();
+    bool chineseMode();
+    void toggleMode();
     FCITX_ADDON_DEPENDENCY_LOADER(classicui, instance_->addonManager());
     DBusMenu *menu() { return menu_.get(); }
+#ifdef ENABLE_X11
+    TrayMenu *trayMenu() { return trayMenu_.get(); }
+#endif
+    void showTrayMenu(int x, int y);
 
 private:
     FCITX_ADDON_DEPENDENCY_LOADER(dbus, instance_->addonManager());
@@ -58,6 +68,9 @@ private:
     std::unique_ptr<dbus::Bus> privateBus_;
     std::unique_ptr<StatusNotifierItem> sni_;
     std::unique_ptr<DBusMenu> menu_;
+#ifdef ENABLE_X11
+    std::unique_ptr<TrayMenu> trayMenu_;
+#endif
     std::unique_ptr<dbus::ServiceWatcherEntry> watcherEntry_;
     std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>>
         eventHandlers_;
